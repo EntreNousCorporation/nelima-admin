@@ -62,6 +62,8 @@ interface EstablishmentSetup {
     steps: SetupStep[]; modules: SetupStep[];
 }
 const openedSetup = ref<EstablishmentSetup | null>(null);
+/** Progression de configuration de chaque école, pour la colonne de la liste. */
+const setupProgress = ref<Record<string, { progress: number; done: number; total: number }>>({});
 /** Faux tant que l'avancement charge ; l'échec se dit, il ne se confond pas avec « 0 % ». */
 const setupFailed = ref(false);
 const usedModules = computed(() => openedSetup.value?.modules.filter((module) => module.done) ?? []);
@@ -462,17 +464,21 @@ async function load() {
     loading.value = true;
     error.value = '';
     try {
-        const [result, platform, grid, invoices] = await Promise.all([
+        const [result, platform, grid, invoices, setup] = await Promise.all([
             api<{ content: Establishment[] }>('/establishments', { query: { size: 100 } }),
             api<{ schools: SchoolRow[] }>('/dashboard/platform'),
             subscriptions.plans(),
             // Le filtre « en défaut » en dépend, la liste doit rester lisible sans.
             subscriptions.invoices().catch(() => []),
+            // La colonne Configuration complète la liste ; son échec ne doit pas la vider.
+            api<{ establishmentId: string; progress: number; done: number; total: number }[]>(
+                '/admin/establishments/setup').catch(() => []),
         ]);
         rows.value = result.content ?? [];
         stats.value = Object.fromEntries((platform.schools ?? []).map((row) => [row.id, row]));
         plans.value = grid;
         allInvoices.value = invoices;
+        setupProgress.value = Object.fromEntries(setup.map(({ establishmentId, ...rest }) => [establishmentId, rest]));
     } catch {
         error.value = "La liste des établissements n'a pas pu être chargée.";
     } finally {
@@ -658,6 +664,7 @@ onMounted(async () => {
                             <th>Établissement</th>
                             <th>Formule</th>
                             <th class="r">Élèves</th>
+                            <th>Configuration</th>
                             <th class="r">Abonnement</th>
                             <th class="r">Scolarités du mois</th>
                             <th class="r">Recouvrement</th>
@@ -667,7 +674,7 @@ onMounted(async () => {
                         </tr>
                     </thead>
                     <tbody>
-                        <TableSkeleton v-if="loading" :columns="9" />
+                        <TableSkeleton v-if="loading" :columns="10" />
                         <tr v-for="row in filtered" v-else :key="row.id" class="cl" @click="openSchool(row)">
                             <td>
                                 <div class="flex items-center gap-2.5">
@@ -690,6 +697,26 @@ onMounted(async () => {
                                 </span>
                             </td>
                             <td class="num">{{ statOf(row.id).studentCount }}</td>
+                            <td>
+                                <div
+                                    v-if="setupProgress[row.id]" class="flex items-center gap-2.5"
+                                    :title="`${setupProgress[row.id].done} étape(s) sur ${setupProgress[row.id].total}`"
+                                >
+                                    <div class="h-1.5 w-14 rounded-full overflow-hidden"
+                                         style="background: var(--surface-sunken)">
+                                        <div
+                                            class="h-full rounded-full"
+                                            :style="{ width: `${setupProgress[row.id].progress}%`,
+                                                      background: setupProgress[row.id].progress === 100
+                                                          ? 'var(--success-solid)' : 'var(--brand-600)' }"
+                                        />
+                                    </div>
+                                    <b class="nu text-[12px]" style="color: var(--text-muted)">
+                                        {{ setupProgress[row.id].progress }} %
+                                    </b>
+                                </div>
+                                <span v-else class="text-[12px]" style="color: var(--text-faint)">—</span>
+                            </td>
                             <td class="num">
                                 {{ statOf(row.id).subscriptionAmount
                                     ? `${fm(statOf(row.id).subscriptionAmount)} F` : '—' }}
