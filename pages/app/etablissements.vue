@@ -55,6 +55,18 @@ const openedInvoices = ref<
     { number: string; amount: number; periodStart: string; status: string }[]>([]);
 const openedDetail = ref<EstablishmentDetail | null>(null);
 
+/** Avancement de la configuration de l'école, calculé par l'API à partir de ses données. */
+interface SetupStep { key: string; label: string; hint: string; detail: string | null; done: boolean; count: number }
+interface EstablishmentSetup {
+    progress: number; done: number; total: number; academicYear: string | null;
+    steps: SetupStep[]; modules: SetupStep[];
+}
+const openedSetup = ref<EstablishmentSetup | null>(null);
+/** Faux tant que l'avancement charge ; l'échec se dit, il ne se confond pas avec « 0 % ». */
+const setupFailed = ref(false);
+const usedModules = computed(() => openedSetup.value?.modules.filter((module) => module.done) ?? []);
+const unusedModules = computed(() => openedSetup.value?.modules.filter((module) => !module.done) ?? []);
+
 /** Adresse de contact de l'établissement, et non celle de son compte de direction. */
 const contactEmail = computed(() => openedDetail.value?.contacts
     ?.find((contact) => contact.type === 'EMAIL' && contact.isPrimary)?.value
@@ -245,12 +257,20 @@ async function openSchool(row: Establishment) {
     resetDrafts(row.id);
     openedInvoices.value = [];
     openedDetail.value = null;
-    // Deux appels indépendants : l'un ne doit pas priver la fiche de l'autre.
-    const [invoices, detail] = await Promise.allSettled([
+    openedSetup.value = null;
+    setupFailed.value = false;
+    // Appels indépendants : l'un ne doit pas priver la fiche des autres.
+    const [invoices, detail, setup] = await Promise.allSettled([
         subscriptions.invoicesOf(row.id),
         api<EstablishmentDetail>(`/establishments/${row.id}`),
+        api<EstablishmentSetup>(`/admin/establishments/${row.id}/setup`),
     ]);
     if (invoices.status === 'fulfilled') openedInvoices.value = invoices.value;
+    // La fiche a pu changer d'école pendant le chargement : on n'affiche pas l'avancement d'une autre.
+    if (opened.value?.id === row.id) {
+        if (setup.status === 'fulfilled') openedSetup.value = setup.value;
+        else setupFailed.value = true;
+    }
     if (detail.status === 'fulfilled') {
         openedDetail.value = detail.value;
         // Le détail complète ce que la liste ne portait pas : nom court, agrément, contacts.
@@ -760,6 +780,70 @@ onMounted(async () => {
                 <UiPill v-if="lastInvoice" :tone="invoiceStatusTone(lastInvoice.status as InvoiceStatus)">
                     {{ invoiceStatusLabel(lastInvoice.status as InvoiceStatus) }}
                 </UiPill>
+            </div>
+
+            <p class="sec">Configuration de l'école</p>
+            <div v-if="openedSetup" class="mb-5">
+                <div class="flex items-baseline justify-between mb-1.5">
+                    <b class="nu text-[22px]" style="color: var(--navy)">{{ openedSetup.progress }} %</b>
+                    <span class="text-[12px]" style="color: var(--text-faint)">
+                        {{ openedSetup.done }} étape{{ openedSetup.done > 1 ? 's' : '' }} sur {{ openedSetup.total }}
+                        <template v-if="openedSetup.academicYear"> · année {{ openedSetup.academicYear }}</template>
+                    </span>
+                </div>
+                <div class="h-2 rounded-full overflow-hidden mb-3.5" style="background: var(--surface-sunken)">
+                    <div
+                        class="h-full rounded-full"
+                        :style="{ width: `${openedSetup.progress}%`,
+                                  background: openedSetup.progress === 100 ? 'var(--success)' : 'var(--brand-600)' }"
+                    />
+                </div>
+
+                <div class="lst setup">
+                    <div v-for="step in openedSetup.steps" :key="step.key" class="flex items-center gap-2.5">
+                        <div
+                            class="w-[26px] h-[26px] rounded-lg grid place-items-center shrink-0"
+                            :style="step.done
+                                ? 'background: var(--success-soft); color: var(--success)'
+                                : 'background: var(--surface-sunken); color: var(--text-faint)'"
+                        >
+                            <BoIcon :name="step.done ? 'check' : 'clock'" :size="14" :stroke-width="2" />
+                        </div>
+                        <div class="nm flex-1 min-w-0">
+                            <b :style="step.done ? '' : 'color: var(--text-muted)'">{{ step.label }}</b>
+                            <span>{{ step.detail ?? step.hint }}</span>
+                        </div>
+                        <UiPill :tone="step.done ? 'ok' : 'mute'">{{ step.done ? 'Fait' : 'À faire' }}</UiPill>
+                    </div>
+                </div>
+
+                <p class="text-[12px] font-semibold mt-4 mb-2" style="color: var(--text-muted)">
+                    Modules complémentaires
+                    <span class="font-normal" style="color: var(--text-faint)">— hors progression</span>
+                </p>
+                <div v-if="usedModules.length" class="lst setup mb-2">
+                    <div v-for="module in usedModules" :key="module.key" class="flex items-center gap-2.5">
+                        <div
+                            class="w-[26px] h-[26px] rounded-lg grid place-items-center shrink-0"
+                            style="background: var(--brand-50); color: var(--brand-600)"
+                        >
+                            <BoIcon name="check" :size="14" :stroke-width="2" />
+                        </div>
+                        <div class="nm flex-1 min-w-0">
+                            <b>{{ module.label }}</b>
+                            <span>{{ module.detail }}</span>
+                        </div>
+                    </div>
+                </div>
+                <p v-if="unusedModules.length" class="text-[12px]" style="color: var(--text-faint)">
+                    Pas encore utilisés : {{ unusedModules.map((module) => module.label.toLowerCase()).join(', ') }}.
+                </p>
+            </div>
+            <div v-else-if="setupFailed" class="mb-5 text-[12.5px]" style="color: var(--text-faint)">
+                L'avancement de la configuration n'a pas pu être chargé.
+            </div>
+            <div v-else class="mb-5">
+                <i class="sk h-3 w-24" /><i class="sk h-2 w-full mt-3" />
             </div>
 
             <p class="sec">Abonnement Nelima</p>
