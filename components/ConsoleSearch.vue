@@ -40,7 +40,7 @@ const hits = computed<Hit[]>(() => {
         found.push({
             kind: 'school', id: school.id, label: school.name,
             detail: `${school.studentCount} élève(s)`,
-            to: `/app/etablissements?ecole=${school.id}`,
+            to: `/app/etablissements/${school.id}`,
         });
     }
     for (const invoice of invoices.value) {

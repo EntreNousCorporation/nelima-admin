@@ -293,7 +293,7 @@ function billedOf(plan: string) {
 
 /** La fiche école est unique : la facturation y renvoie plutôt que d'ouvrir son propre tiroir. */
 function openSchool(establishmentId: string) {
-    return navigateTo(`/app/etablissements?ecole=${establishmentId}`);
+    return navigateTo(`/app/etablissements/${establishmentId}`);
 }
 
 function day(iso?: string) {

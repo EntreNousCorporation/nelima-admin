@@ -257,7 +257,7 @@ const withoutPlan = computed(() => (data.value?.platform.schools ?? [])
     .filter((school) => !school.subscriptionPlan).length);
 
 function openSchool(id: string) {
-    return navigateTo(`/app/etablissements?ecole=${id}`);
+    return navigateTo(`/app/etablissements/${id}`);
 }
 
 function day(iso?: string) {

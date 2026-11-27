@@ -50,7 +50,7 @@ const { data, pending, error } = await useAsyncData('platform-flows', async () =
 
 /** La fiche école est unique : les écrans du parc y renvoient plutôt que de la dupliquer. */
 function openSchool(id: string) {
-    return navigateTo(`/app/etablissements?ecole=${id}`);
+    return navigateTo(`/app/etablissements/${id}`);
 }
 
 const monthLabel = new Date().toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
