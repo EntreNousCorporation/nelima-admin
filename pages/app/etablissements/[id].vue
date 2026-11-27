@@ -1128,9 +1128,10 @@ useHead(() => ({ title: detail.value ? `${detail.value.name} — Nelima` : 'Éco
 .level { overflow: hidden; border-left: 4px solid var(--cy); }
 .level-h { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
 .level-badge {
-    display: grid; place-items: center; min-width: 46px; height: 46px; padding: 0 8px; border-radius: 12px;
-    font-size: 14px; font-weight: 800; white-space: nowrap; letter-spacing: -0.01em;
-    background: var(--cy); color: #fff;
+    display: grid; place-items: center; min-width: 42px; height: 40px; padding: 0 9px; border-radius: 10px;
+    font-size: 12.5px; font-weight: 700; white-space: nowrap;
+    background: color-mix(in srgb, var(--cy) 9%, transparent); color: var(--cy);
+    border: 1px solid color-mix(in srgb, var(--cy) 18%, transparent);
 }
 .level-name { display: block; font-size: 15.5px; font-weight: 800; color: var(--navy); line-height: 1.2; }
 .level-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
