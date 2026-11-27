@@ -276,6 +276,49 @@ function accountState(account: Account): { tone: 'ok' | 'warn' | 'late' | 'mute'
     if (!account.activated) return { tone: 'warn', label: 'Lien non utilisé' };
     return { tone: 'ok', label: 'Actif' };
 }
+/** Une couleur par cycle : on reconnaît la maternelle du lycée avant d'avoir lu un libellé. */
+const CYCLE_TONES: Record<string, string> = {
+    KINDERGARTEN: '#D63F8C',
+    PRIMARY: '#0F9D6B',
+    MIDDLE_SCHOOL: '#0061FF',
+    HIGH_SCHOOL: '#6B3FD4',
+};
+
+const CYCLES: Record<string, string> = {
+    KINDERGARTEN: 'Maternelle',
+    PRIMARY: 'Primaire',
+    MIDDLE_SCHOOL: 'Collège',
+    HIGH_SCHOOL: 'Lycée',
+};
+
+/**
+ * Les niveaux regroupés par cycle, dans l'ordre du cursus : c'est le premier étage de la lecture,
+ * avant le niveau puis ses classes. Un niveau sans cycle connu se range sous « Autres niveaux ».
+ */
+const cycles = computed(() => {
+    const groups: { key: string; label: string; students: number; levels: Level[] }[] = [];
+    for (const level of overview.value?.levels ?? []) {
+        const key = level.cycle ?? 'OTHER';
+        let group = groups.find((entry) => entry.key === key);
+        if (!group) {
+            group = { key, label: CYCLES[key] ?? 'Autres niveaux', students: 0, levels: [] };
+            groups.push(group);
+        }
+        group.levels.push(level);
+        group.students += level.students;
+    }
+    return groups;
+});
+
+/** Remplissage du niveau : ses élèves rapportés à la capacité cumulée de ses classes. */
+function levelFill(level: Level) {
+    const sized = level.classes.filter((schoolClass) => schoolClass.capacity);
+    if (!sized.length) return null;
+    const capacity = sized.reduce((total, schoolClass) => total + (schoolClass.capacity ?? 0), 0);
+    const students = level.classes.reduce((total, schoolClass) => total + schoolClass.students, 0);
+    return { students, capacity, percent: (students / capacity) * 100 };
+}
+
 /** Salle et professeur principal, quand ils sont connus : une mention « sans » sur chaque ligne noyait l'information. */
 function classLine(schoolClass: SchoolClass) {
     return [schoolClass.mainTeacher, schoolClass.room ? `salle ${schoolClass.room}` : null].filter(Boolean).join(' · ');
@@ -772,33 +815,62 @@ useHead(() => ({ title: detail.value ? `${detail.value.name} — Nelima` : 'Éco
                     title="Aucun niveau déclaré"
                     text="L'école doit déclarer ses niveaux avant de créer ses classes et d'importer ses élèves."
                 />
-                <div v-else-if="overview" class="levels">
-                    <UiCard
-                        v-for="level in overview.levels" :key="level.code ?? level.label"
-                        :title="level.label"
-                        :sub="`${fm(level.students)} élève${level.students > 1 ? 's' : ''} · ${level.classes.length} classe${level.classes.length > 1 ? 's' : ''}`"
-                        :pad="false"
-                    >
-                        <div v-if="level.classes.length" class="lst classes">
-                            <div v-for="schoolClass in level.classes" :key="schoolClass.id" class="class-row">
-                                <div class="nm min-w-0 flex-1">
-                                    <b>{{ schoolClass.name }}</b>
-                                    <span v-if="classLine(schoolClass)" :title="classLine(schoolClass)">{{ classLine(schoolClass) }}</span>
+                <template v-else-if="overview">
+                <section
+                    v-for="cycle in cycles" :key="cycle.key" class="cycle"
+                    :style="{ '--cy': CYCLE_TONES[cycle.key] ?? 'var(--text-muted)' }"
+                >
+                    <h2 class="cycle-h">
+                        <i class="cycle-dot" />{{ cycle.label }}
+                        <span>
+                            {{ cycle.levels.length }} niveau{{ cycle.levels.length > 1 ? 'x' : '' }}
+                            · {{ fm(cycle.students) }} élève{{ cycle.students > 1 ? 's' : '' }}
+                        </span>
+                    </h2>
+                    <div class="levels">
+                        <article v-for="level in cycle.levels" :key="level.code ?? level.label" class="level card">
+                            <!-- Le niveau : pastille, effectif, et sa propre jauge, somme de ses classes. -->
+                            <header class="level-h">
+                                <span class="level-badge">{{ level.label }}</span>
+                                <div class="min-w-0 flex-1">
+                                    <b class="level-name">{{ fm(level.students) }} élève{{ level.students > 1 ? 's' : '' }}</b>
+                                    <span class="level-sub">
+                                        {{ level.classes.length }} classe{{ level.classes.length > 1 ? 's' : '' }}<template
+                                            v-if="levelFill(level)"> · {{ levelFill(level)!.capacity }} places</template>
+                                    </span>
                                 </div>
-                                <div class="fill">
-                                    <b class="nu">
-                                        {{ schoolClass.students }}<template v-if="schoolClass.capacity"> / {{ schoolClass.capacity }}</template>
-                                    </b>
-                                    <div v-if="fill(schoolClass) !== null" class="bar sm">
-                                        <div :style="{ width: `${Math.min(100, fill(schoolClass)!)}%`,
-                                                       background: fill(schoolClass)! > 100 ? 'var(--danger)' : 'var(--brand-600)' }" />
+                                <div v-if="levelFill(level)" class="fill">
+                                    <b class="nu">{{ levelFill(level)!.students }} / {{ levelFill(level)!.capacity }}</b>
+                                    <div class="bar md">
+                                        <div :style="{ width: `${Math.min(100, levelFill(level)!.percent)}%`,
+                                                       background: levelFill(level)!.percent > 100 ? 'var(--danger)' : 'var(--brand-600)' }" />
                                     </div>
                                 </div>
-                            </div>
-                        </div>
-                        <p v-else class="faint px-4 py-3.5">Aucune classe pour ce niveau.</p>
-                    </UiCard>
-                </div>
+                            </header>
+
+                            <!-- Ses classes : en retrait, sur fond plus clair, rattachées par un trait. -->
+                            <ul v-if="level.classes.length" class="class-tree">
+                                <li v-for="schoolClass in level.classes" :key="schoolClass.id" class="class-row">
+                                    <div class="nm min-w-0 flex-1">
+                                        <b>{{ schoolClass.name }}</b>
+                                        <span v-if="classLine(schoolClass)" :title="classLine(schoolClass)">{{ classLine(schoolClass) }}</span>
+                                    </div>
+                                    <div class="fill">
+                                        <b class="nu">
+                                            {{ schoolClass.students }}<template v-if="schoolClass.capacity"> / {{ schoolClass.capacity }}</template>
+                                        </b>
+                                        <div v-if="fill(schoolClass) !== null" class="bar sm">
+                                            <div :style="{ width: `${Math.min(100, fill(schoolClass)!)}%`,
+                                                           background: fill(schoolClass)! > 100 ? 'var(--danger)' : 'var(--brand-600)' }" />
+                                        </div>
+                                    </div>
+                                </li>
+                            </ul>
+                            <p v-else class="faint class-empty">Aucune classe pour ce niveau.</p>
+                        </article>
+                    </div>
+                </section>
+                </template>
             </div>
 
             <!-- ---------------- Abonnement ---------------- -->
@@ -1039,10 +1111,51 @@ useHead(() => ({ title: detail.value ? `${detail.value.name} — Nelima` : 'Éco
 
 .table-wrap.flat { border: 0; box-shadow: none; border-radius: 0; }
 
-.levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-items: start; }
-.class-row { display: flex; align-items: center; gap: 12px; }
+.cycle {
+    padding: 14px; border-radius: 16px;
+    background: color-mix(in srgb, var(--cy) 5%, transparent);
+    border: 1px solid color-mix(in srgb, var(--cy) 16%, transparent);
+}
+.cycle + .cycle { margin-top: 6px; }
+.cycle-h {
+    display: flex; align-items: center; gap: 8px; margin: 0 0 12px;
+    font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--cy);
+}
+.cycle-h span { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-faint); }
+.cycle-dot { width: 10px; height: 10px; border-radius: 3px; background: var(--cy); }
+
+.levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.level { overflow: hidden; border-left: 4px solid var(--cy); }
+.level-h { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.level-badge {
+    display: grid; place-items: center; min-width: 46px; height: 46px; padding: 0 8px; border-radius: 12px;
+    font-size: 14px; font-weight: 800; white-space: nowrap; letter-spacing: -0.01em;
+    background: var(--cy); color: #fff;
+}
+.level-name { display: block; font-size: 15.5px; font-weight: 800; color: var(--navy); line-height: 1.2; }
+.level-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.class-tree {
+    position: relative; margin: 0; padding: 6px 16px 10px 40px; list-style: none;
+    background: var(--surface-sunken); border-top: 1px solid var(--border);
+}
+/* Le trait qui rattache les classes à leur niveau. */
+.class-tree::before {
+    content: ''; position: absolute; left: 22px; top: 0; bottom: 22px; width: 2px; border-radius: 2px;
+    background: var(--border-strong);
+}
+.class-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.class-row::before {
+    content: ''; position: absolute; left: -18px; top: 50%; width: 12px; height: 2px; border-radius: 2px;
+    background: var(--border-strong);
+}
+.class-row + .class-row { border-top: 1px dashed var(--border); }
+.class-row .nm b { font-size: 13px; font-weight: 700; }
+.class-empty { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--surface-sunken); font-size: 12.5px; }
+
 .fill { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .fill b { font-size: 12.5px; color: var(--navy); }
+.bar.md { height: 6px; width: 96px; }
 
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .form-grid .span-2 { grid-column: span 2; }
